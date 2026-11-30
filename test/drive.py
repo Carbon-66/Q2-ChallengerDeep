@@ -6,8 +6,10 @@ logged and its last state. Frames are saved as OUT_DIR/<scenario>-<name>.raw (vi
 The .ipg comes from $PS_IPG (the player's own copy; it is never part of the repository).
 
 Usage: drive.py BUILD_DIR OUT_DIR SCENARIO
-Scenarios: menus, sail, fight, pause, sink, seas"""
-import os, shutil, signal, socket, subprocess, sys, tempfile, time
+The game is installed as the iPod games launcher installs it, in .ipodgames/games/challengerdeep.
+
+Scenarios: menus, sail, fight, pause, sink, seas, loading, exit, pausequit, noipg, badipg, oldipg"""
+import os, shutil, signal, socket, subprocess, sys, tempfile, time, zipfile
 
 build, outdir, scenario = sys.argv[1:4]
 build, outdir = os.path.abspath(build), os.path.abspath(outdir)
@@ -16,16 +18,25 @@ if not ipg or not os.path.exists(ipg):
     sys.exit('set PS_IPG to the .ipg')
 SOCK = '/tmp/q2-challengerdeep.input.sock'
 card = tempfile.mkdtemp()
-app = os.path.join(card, '.challengerdeep')
-os.mkdir(app)
+app = os.path.join(card, '.ipodgames', 'games', 'challengerdeep')
+os.makedirs(app)
 shutil.copy(os.path.join(build, 'q2-challengerdeep'), app)
-os.symlink(os.path.abspath(ipg), os.path.join(app, 'game.ipg'))
+if scenario == 'badipg':  # a zip, but not the game's
+    with zipfile.ZipFile(os.path.join(app, 'Other.ipg'), 'w') as z:
+        z.writestr('Manifest.plist', 'not this game')
+elif scenario == 'oldipg':  # left at the card's root by 1.1, with its save
+    old = os.path.join(card, '.challengerdeep')
+    os.mkdir(old)
+    os.symlink(os.path.abspath(ipg), os.path.join(old, 'game.ipg'))
+    open(os.path.join(old, 'challengerdeep.sav'), 'w').write('777 5 2 1\n')
+elif scenario != 'noipg':
+    os.symlink(os.path.abspath(ipg), os.path.join(app, 'game.ipg'))
 dump = os.path.join(card, 'fb.raw')
 env = dict(os.environ, LD_PRELOAD=os.path.join(build, 'fbshim.so'), FB_DUMP=dump,
            FB_FINAL=os.path.join(card, 'fb.final'), PS_STATE='1')
 if scenario == 'loading':
     env['PS_HOLDLOAD'] = '1'
-if scenario in ('sail', 'fight', 'pause', 'sink'):
+if scenario in ('sail', 'fight', 'pause', 'sink', 'pausequit'):
     env['PS_AUTOPLAY'] = os.environ.get('PS_HULL', '7')
     env['PS_SEA'] = os.environ.get('PS_SEA', '0')
 if os.path.exists(SOCK):
@@ -57,6 +68,22 @@ def state():
     return out
 
 wait_for(lambda: os.path.exists(SOCK), 5, 'input socket')
+results = {}
+if scenario in ('noipg', 'badipg'):  # a note, which Centre closes
+    time.sleep(1.0)
+    open(os.path.join(outdir, f'{scenario}-note.raw'), 'wb').write(open(dump, 'rb').read())
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    s.sendto(b'k d 218', SOCK)
+    try:
+        status = proc.wait(3)
+    except subprocess.TimeoutExpired:
+        proc.kill(); status = 'still running'
+    print(open(log).read())
+    print('exit status:', status)
+    print('panel:', open(os.path.join(card, 'fb.final')).read().strip() if os.path.exists(os.path.join(card, 'fb.final')) else '-')
+    print('socket left:', os.path.exists(SOCK))
+    shutil.rmtree(card)
+    sys.exit(0)
 if scenario == 'loading':  # the picture shown while the banks load
     time.sleep(0.8)
     data = open(dump, 'rb').read()
@@ -65,7 +92,10 @@ wait_for(lambda: os.path.exists(os.path.join(app, 'state.txt')), 20, 'first fram
 s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 
 def send(m):
-    s.sendto(m.encode(), SOCK)
+    try:
+        s.sendto(m.encode(), SOCK)
+    except (FileNotFoundError, ConnectionRefusedError):  # the game has ended (Exit, Quit)
+        pass
 
 def key(code, hold=0.06):
     send(f'k d {code}'); time.sleep(hold); send(f'k u {code}'); time.sleep(0.15)
@@ -87,7 +117,12 @@ def snap(name):
     open(os.path.join(outdir, f'{scenario}-{name}.raw'), 'wb').write(data)
 
 CENTRE, PLAY, PREV, NEXT, RETURN = 218, 171, 222, 223, 170
-results = {}
+
+def ends_itself(secs=3):
+    try:
+        return proc.wait(secs)
+    except subprocess.TimeoutExpired:
+        return 'still running'
 start = state()
 if scenario == 'menus':
     time.sleep(0.5); snap('title')
@@ -143,6 +178,22 @@ elif scenario == 'pause':
     results['over'] = state()['state']
     key(CENTRE); time.sleep(0.4); snap('title')
     results['title'] = state()['state']
+elif scenario == 'exit':  # Exit, the main menu's last item, ends the game
+    time.sleep(0.5)
+    wheel(-160, 8); time.sleep(0.3); snap('selected')
+    results['menu_sel_state'] = state()['state']
+    key(CENTRE)
+    results['self_exit'] = ends_itself()
+elif scenario == 'pausequit':  # Quit, the pause menu's last item, ends the game
+    time.sleep(1.0)
+    key(PLAY); time.sleep(0.3); wheel(-80, 4); time.sleep(0.3); snap('paused')
+    results['paused'] = state()['state']
+    key(CENTRE)
+    results['self_exit'] = ends_itself()
+elif scenario == 'oldipg':  # the .ipg and save left at the card's root are used
+    time.sleep(0.5); snap('title')
+    results['old_ipg'] = int(logged('Reading ../../../.challengerdeep/game.ipg'))
+    results['old_save'] = int(logged('Best score taken from ../../../.challengerdeep/challengerdeep.sav'))
 elif scenario == 'sink':
     # sit still and let the waves come
     time.sleep(1.0)
@@ -157,7 +208,8 @@ elif scenario == 'sink':
     results['end_state'] = state()['state']
 
 end = state()
-proc.send_signal(signal.SIGTERM)
+if proc.poll() is None:
+    proc.send_signal(signal.SIGTERM)
 try:
     status = proc.wait(5)
 except subprocess.TimeoutExpired:

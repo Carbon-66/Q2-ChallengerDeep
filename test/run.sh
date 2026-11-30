@@ -1,14 +1,15 @@
 #!/bin/sh
 # Host tests for q2-challengerdeep (x86-64 Linux, clang, python3 with Pillow), with the player's own .ipg
 # in $PS_IPG: the real game and platform layer on fbshim.so's fake /dev/fb0 and alsa_fake.c's PCM,
-# driven through Q2 Pod's input socket (test/drive.py). Each scenario must end on TERM with status
-# 0, the panel back on Q2 Pod's page and the socket gone. Frames land in test/out/*.raw and .png.
+# driven through Q2 Pod's input socket (test/drive.py). Each scenario must end (on TERM, or by
+# itself for Exit, Quit and a note closed with Centre) with status 0, the panel back on Q2 Pod's
+# page and the socket gone. Frames land in test/out/*.raw and .png.
 set -e
 cd "$(dirname "$0")/.."
 [ -f "$PS_IPG" ] || { echo "set PS_IPG to your .ipg"; exit 1; }
 mkdir -p test/out
 ./test/hostbuild.sh
-for sc in menus sail fight pause; do
+for sc in menus sail fight pause exit pausequit noipg badipg oldipg; do
     python3 -I test/drive.py build/host test/out $sc > test/out/$sc.log 2>&1 || { cat test/out/$sc.log; exit 1; }
     grep -q "^exit status: 0" test/out/$sc.log || { echo "FAIL: $sc: exit status"; cat test/out/$sc.log; exit 1; }
     grep -q "^panel: yoffset 0 " test/out/$sc.log || { echo "FAIL: $sc: panel not handed back"; exit 1; }
@@ -28,5 +29,10 @@ t=$(res sail turn)
     { echo "FAIL: pause: pause, resume, strike colours, back to the title"; exit 1; }
 [ "$(res pause held_return)" = 4 ] && [ "$(res pause held_return_resumed)" = 3 ] ||
     { echo "FAIL: pause: Return held (repeating) didn't open the pause once"; exit 1; }
+[ "$(res exit self_exit)" = 0 ] || { echo "FAIL: exit: Exit didn't end the game"; exit 1; }
+[ "$(res pausequit paused)" = 4 ] && [ "$(res pausequit self_exit)" = 0 ] || { echo "FAIL: pausequit: Quit didn't end the game"; exit 1; }
+[ "$(res oldipg old_ipg)" = 1 ] && [ "$(res oldipg old_save)" = 1 ] || { echo "FAIL: oldipg: the .ipg or save at the card's root wasn't used"; exit 1; }
+# the binary mustn't name its old root folder in full, or the launcher keeps it there
+! grep -q "/mnt/mmc/.challengerdeep/" build/host/q2-challengerdeep || { echo "FAIL: the program names /mnt/mmc/.challengerdeep/"; exit 1; }
 for f in test/out/*.raw; do python3 -I test/view.py "$f" "${f%.raw}.png"; done
-echo "controls: ok (steered, sailed and stopped, fired, paused, a held Return paused once, struck colours, back to port)"
+echo "controls: ok (steered, sailed and stopped, fired, paused, a held Return paused once, sank, back to port, Exit, Quit, the notes, an older install's .ipg)"

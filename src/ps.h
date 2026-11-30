@@ -31,7 +31,8 @@ void present(const uint32_t *frame);      /* a VIEW_W x VIEW_H XRGB frame onto t
 int quit_asked(void);
 int next_event(int *kind, int *a, int *b, int *c); /* 'k' (a 1 down/0 up, b code), 't' (a 'd'/'m'/'u', b x, c y), 'w' (a travel) */
 void logf_(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-void message(const char *title, const char *body); /* a full-screen note, with the platform's own font */
+void message(const char *title, const char *body); /* a full-screen note: see page.c for the body's marks */
+void page_render(uint32_t *frame, const char *title, const char *body);
 const char *app_dir(void);
 
 /* ---------------------------------------------------------------------------------------------
@@ -128,6 +129,7 @@ void rect(int x, int y, int w, int h, uint32_t c, int alpha); /* alpha 0-256 */
 void rect_frame(int x, int y, int w, int h, uint32_t c, int alpha);
 void spr(const Spr *s, int x, int y, int alpha);                    /* anchored at x, y */
 void spr_tint(const Spr *s, int x, int y, int alpha, uint32_t tint); /* multiplied by tint */
+void spr_flipv(const Spr *s, int x, int y, int alpha);              /* upside down, about its anchor */
 void spr_scaled(const Spr *s, int x, int y, int scale, int alpha);  /* scale 256 = 1:1 */
 void tex_tiled(const Tex *t, int ox, int oy);                      /* the whole view, wrapping */
 void img(const Img *i, int x, int y, int alpha);

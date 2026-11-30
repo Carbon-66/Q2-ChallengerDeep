@@ -26,7 +26,13 @@
 #define BALL_SPEED 240.0f
 #define BALL_RANGE 230.0f
 #define SAVE_FILE "challengerdeep.sav"
-#define OLD_DIR "../.pirates" /* 1.0's folder: its .ipg and save are used until moved */
+#define IPG_HOME ".ipodgames/games/challengerdeep" /* where the player is told to put the .ipg */
+/* Older homes, from the game's own folder: at the card's root (as Challenger Deep 1.0 and 1.1
+ * were installed, and 1.0 as .pirates) and three up from .ipodgames/games/challengerdeep. An .ipg
+ * or a save there is used until moved. Relative on purpose: the launcher leaves at the card's root
+ * a game whose program names its root folder in full. */
+static const char *const old_dirs[] = { "../.pirates", "../../../.challengerdeep", "../../../.pirates" };
+#define N_OLD (int)(sizeof old_dirs / sizeof *old_dirs)
 
 #define GOLD 0xf2d48a
 #define PARCH 0x3b2410
@@ -155,6 +161,7 @@ static struct {
 } save;
 
 enum { S_TITLE, S_SHIPS, S_SEAS, S_PLAY, S_PAUSE, S_OVER };
+static int leave; /* Exit or Quit chosen: the game ends */
 static int state = S_TITLE, menu_sel, pause_sel;
 static int over_new_best;
 
@@ -163,7 +170,11 @@ static int over_new_best;
 
 static void save_read(void) {
     FILE *f = fopen(SAVE_FILE, "r");
-    if (!f && (f = fopen(OLD_DIR "/pirates.sav", "r"))) logf_("Best score taken from 1.0's .pirates folder");
+    for (int i = 0; !f && i < N_OLD; ++i) {
+        char p[64];
+        snprintf(p, sizeof p, "%s/%s", old_dirs[i], strstr(old_dirs[i], "pirates") ? "pirates.sav" : SAVE_FILE);
+        if ((f = fopen(p, "r"))) logf_("Best score taken from %s", p);
+    }
     if (!f) return;
     if (fscanf(f, "%d %d %d %d", &save.best_score, &save.best_wave, &save.hull, &save.sea) != 4) memset(&save, 0, sizeof save);
     fclose(f);
@@ -284,7 +295,7 @@ static int load_sea(int s) {
     return 1;
 }
 
-/* the .ipg: the first file ending .ipg in the app's folder, else in 1.0's .pirates folder */
+/* the .ipg: the first file ending .ipg in the game's folder, else in an older one */
 static int find_ipg_in(const char *dir, char *out, int size) {
     DIR *d = opendir(dir);
     struct dirent *e;
@@ -301,7 +312,12 @@ static int find_ipg_in(const char *dir, char *out, int size) {
     return found;
 }
 
-static int find_ipg(char *out, int size) { return find_ipg_in(".", out, size) || find_ipg_in(OLD_DIR, out, size); }
+static int find_ipg(char *out, int size) {
+    if (find_ipg_in(".", out, size)) return 1;
+    for (int i = 0; i < N_OLD; ++i)
+        if (find_ipg_in(old_dirs[i], out, size)) return 1;
+    return 0;
+}
 
 /* The loading picture: the flaming skull from the top of the iPod game's own launch picture (the
  * rest of it is that game's title), scaled up bilinear and faded into black at its edges. */
@@ -364,9 +380,8 @@ static const char small_chars[] = "!\"\1%&'()+\x7f\x7f\x7f/0123456789:;?ABCDEFGH
 static int load_common(void) {
     char path[300];
     if (!find_ipg(path, sizeof path)) {
-        message("CHALLENGER DEEP", "Copy your Pirates of the Caribbean .ipg (the iPod game file iTunes kept) into "
-                                   "the .challengerdeep folder on the card, then start the game again.\n\n"
-                                   "Hold Return to leave.");
+        message("No Charts Aboard", "Copy the .ipg of your Pirates of the Caribbean iPod game into\n>" IPG_HOME
+                                    "\nthen set sail again.\n~Press Centre to leave");
         return 0;
     }
     logf_("Reading %s", path);
@@ -379,8 +394,8 @@ static int load_common(void) {
     menusfx = sbank_load(zip, "sbmenu.dat");
     if (!zip || !ui || !mainui || !fxb || !font_load(&small, zip, "SmallText.SmallText.tga", small_chars, 1) ||
         !font_load(&large, zip, "LargeText.LargeText.tga", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", 0)) {
-        message("CHALLENGER DEEP", "This .ipg isn't the one the game knows: its texture banks or fonts are "
-                                   "missing. Check challengerdeep.log in the .challengerdeep folder.\n\nHold Return to leave.");
+        message("Wrong Charts", "That .ipg isn't Pirates of the Caribbean, or it's damaged. Copy the right one into\n>" IPG_HOME
+                                "\nchallengerdeep.log there says more.\n~Press Centre to leave");
         return 0;
     }
     large.fallback = &small, large.fallback_scale = 2;
@@ -1048,6 +1063,9 @@ static void menu_tick(void) { snd_play(s_knob, 110, 0, 0); }
 #define TITLE_Y 34 /* the big plaque's line: capitals 1.4 x the large sheet's, centred on the plank */
 #define TITLE_SCALE 358
 
+#define MENU_Y 104 /* the main menu's first item, and the step to the next */
+#define MENU_STEP 46
+
 static void draw_title(void) {
     if (bg_title.px) img(&bg_title, 0, 0, 256);
     else fill(0x2a1a0a);
@@ -1056,13 +1074,13 @@ static void draw_title(void) {
     /* the game's name on the big plaque under it, larger, gold on a dark shadow */
     text_smooth(&large, "CHALLENGER DEEP", VIEW_W / 2 + 1, TITLE_Y + 2, 0x1a0c02, TITLE_SCALE, 210);
     text_smooth(&large, "CHALLENGER DEEP", VIEW_W / 2, TITLE_Y, 0xffe6a8, TITLE_SCALE, 256);
-    static const char *items[] = { "SET SAIL", "SHIP", "SEA" };
+    static const char *items[] = { "SET SAIL", "SHIP", "SEA", "EXIT" };
     char sub[64];
-    for (int i = 0; i < 3; ++i) {
-        int y = 108 + i * 58;
+    for (int i = 0; i < 4; ++i) {
+        int y = MENU_Y + i * MENU_STEP, h = i < 3 ? 44 : 28; /* Exit has no second line */
         if (i == menu_sel) {
-            rect(VIEW_W / 2 - 136, y - 6, 272, 46, 0x000000, 90);
-            rect_frame(VIEW_W / 2 - 136, y - 6, 272, 46, GOLD, 160);
+            rect(VIEW_W / 2 - 136, y - 5, 272, h, 0x000000, 90);
+            rect_frame(VIEW_W / 2 - 136, y - 5, 272, h, GOLD, 160);
         }
         text_cs(&large, items[i], VIEW_W / 2, y, i == menu_sel ? GOLD : 0xc8b8a0, 1);
         sub[0] = 0;
@@ -1070,7 +1088,7 @@ static void draw_title(void) {
         if (i == 0 && !save.best_wave) snprintf(sub, sizeof sub, "Survive as many waves as you can");
         if (i == 1) snprintf(sub, sizeof sub, "%s", hull_name[save.hull]);
         if (i == 2) snprintf(sub, sizeof sub, "%s", seas[save.sea].name);
-        text_cs(&small, sub, VIEW_W / 2, y + 23, WHITE, 1);
+        if (sub[0]) text_cs(&small, sub, VIEW_W / 2, y + 22, WHITE, 1);
     }
     text_cs(&small, "Turn the wheel, press Centre", VIEW_W / 2, 282, 0xc8b8a0, 1);
 }
@@ -1129,13 +1147,19 @@ static void draw_seas_menu(void) {
     text_cs(&small, "Wheel: sea   Centre: sail here", VIEW_W / 2, 305, WHITE, 1);
 }
 
+/* The pause menu: the dialog frame upside down, so its plaque is on top and holds the title, and
+ * the three choices in its dark window under it. */
+#define PAUSE_ITEM_Y (VIEW_H / 2 - 27) /* the first choice, then PAUSE_STEP down */
+#define PAUSE_STEP 26
+
 static void draw_pause(void) {
     darken(130);
-    if (spr_banner.t) spr(&spr_banner, VIEW_W / 2, VIEW_H / 2, 256);
-    text_cs(&large, "PAUSED", VIEW_W / 2, VIEW_H / 2 - 46, GOLD, 1);
-    static const char *items[] = { "Back to sea", "Strike colours" };
-    for (int i = 0; i < 2; ++i) {
-        int y = VIEW_H / 2 - 8 + i * 26;
+    int top = VIEW_H / 2 - 72; /* the frame's top edge, its plaque 10-35 px below */
+    if (spr_banner.t) spr_flipv(&spr_banner, VIEW_W / 2, VIEW_H / 2, 256), top = VIEW_H / 2 - (spr_banner.h - spr_banner.ay);
+    text_cs(&large, "PAUSED", VIEW_W / 2, top + 15, GOLD, 1);
+    static const char *items[] = { "Back to sea", "Sink ship", "Quit" };
+    for (int i = 0; i < 3; ++i) {
+        int y = PAUSE_ITEM_Y + i * PAUSE_STEP;
         if (i == pause_sel) rect(VIEW_W / 2 - 80, y - 4, 160, 20, 0, 120), rect_frame(VIEW_W / 2 - 80, y - 4, 160, 20, GOLD, 200);
         text_cs(&small, items[i], VIEW_W / 2, y, i == pause_sel ? GOLD : WHITE, 1);
     }
@@ -1230,10 +1254,10 @@ static void update_menus(void) {
     int steps = wheel_steps() + (in.next ? 1 : 0) - (in.prev ? 1 : 0);
     switch (state) {
     case S_TITLE:
-        if (steps) menu_sel = clampi(menu_sel + steps, 0, 2), menu_tick();
+        if (steps) menu_sel = clampi(menu_sel + steps, 0, 3), menu_tick();
         if (in.tap)
-            for (int i = 0; i < 3; ++i)
-                if (in.tap_y >= 102 + i * 58 && in.tap_y < 148 + i * 58) menu_sel = i, in.centre = 1;
+            for (int i = 0; i < 4; ++i)
+                if (in.tap_y >= MENU_Y - 6 + i * MENU_STEP && in.tap_y < MENU_Y - 6 + (i + 1) * MENU_STEP) menu_sel = i, in.centre = 1;
         if (in.centre) {
             if (menu_sel == 0) {
                 show_loading("Setting sail...");
@@ -1242,14 +1266,17 @@ static void update_menus(void) {
                     state = S_PLAY;
                     save_write();
                 } else {
-                    message("CHALLENGER DEEP", "That ship or sea couldn't be read from the .ipg. challengerdeep.log has more.");
+                    message("Torn Charts", "That ship or sea couldn't be read from the .ipg. challengerdeep.log, beside "
+                                           "it, says why.\n~Back to port in a moment");
                     sleep_us(3000000);
                 }
             } else if (menu_sel == 1) {
                 load_hull(save.hull);
                 state = S_SHIPS;
-            } else {
+            } else if (menu_sel == 2) {
                 state = S_SEAS;
+            } else {
+                leave = 1; /* back to Q2 Pod, or the launcher */
             }
         }
         break;
@@ -1269,12 +1296,13 @@ static void update_menus(void) {
         if (in.centre || in.back || in.play) state = S_TITLE, save_write();
         break;
     case S_PAUSE:
-        if (steps) pause_sel = clampi(pause_sel + steps, 0, 1), menu_tick();
-        if (in.tap) pause_sel = in.tap_y > VIEW_H / 2 + 12, in.centre = 1;
+        if (steps) pause_sel = clampi(pause_sel + steps, 0, 2), menu_tick();
+        if (in.tap) pause_sel = clampi((in.tap_y - PAUSE_ITEM_Y + 6) / PAUSE_STEP, 0, 2), in.centre = 1;
         if (in.play || in.back) state = S_PLAY;
         else if (in.centre) {
-            if (pause_sel == 1 && me->sink <= 0) me->hp = 0, sink(me); /* strike the colours: as if sunk */
-            state = S_PLAY;
+            if (pause_sel == 1 && me->sink <= 0) me->hp = 0, sink(me); /* sink ship: the run ends as if sunk */
+            if (pause_sel == 2) leave = 1; /* quit: the run isn't counted */
+            else state = S_PLAY;
         }
         break;
     case S_OVER:
@@ -1286,7 +1314,9 @@ static void update_menus(void) {
 int game_main(void) {
     save_read();
     if (!load_common()) {
-        while (!quit_asked()) sleep_us(50000);
+        /* the note stays until Centre or Return (or Q2 Pod's TERM) */
+        for (int kind, a, b, c; !quit_asked(); sleep_us(50000))
+            if (next_event(&kind, &a, &b, &c) && kind == 'k' && a && (b == K_CENTRE || b == K_RETURN)) break;
         return 0;
     }
     if (getenv("PS_AUTOPLAY")) { /* host tests: straight to sea */
@@ -1298,7 +1328,7 @@ int game_main(void) {
     float acc = 0;
     int frames = 0;
     uint64_t draw_us = 0;
-    while (!quit_asked()) {
+    while (!quit_asked() && !leave) {
         /* presses and wheel travel gather in `in` until something uses them: a frame too quick
          * for a game step passes them on to the next, rather than losing them */
         read_input();

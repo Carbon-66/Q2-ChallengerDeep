@@ -42,10 +42,10 @@ void rect_frame(int x, int y, int w, int h, uint32_t c, int alpha) {
 void darken(int alpha) { rect(0, 0, VIEW_W, VIEW_H, 0, alpha); }
 
 /* a sprite at 1:1, its anchor at x, y; alpha 0-256 over the sprite's own */
-static void spr_draw(const Spr *s, int x, int y, int alpha, uint32_t tint) {
+static void spr_draw(const Spr *s, int x, int y, int alpha, uint32_t tint, int flip) {
     if (!s || !s->t || alpha <= 0) return;
     const Tex *t = s->t;
-    int dx = x - s->ax, dy = y - s->ay;
+    int dx = x - s->ax, dy = y - (flip ? s->h - 1 - s->ay : s->ay);
     int sx0 = 0, sy0 = 0, sx1 = s->w, sy1 = s->h;
     if (dx + sx0 < clip_x0) sx0 = clip_x0 - dx;
     if (dy + sy0 < clip_y0) sy0 = clip_y0 - dy;
@@ -54,7 +54,7 @@ static void spr_draw(const Spr *s, int x, int y, int alpha, uint32_t tint) {
     if (sx0 >= sx1 || sy0 >= sy1) return;
     int tr = tint >> 16 & 255, tg = tint >> 8 & 255, tb = tint & 255, tinted = (tint & 0xffffff) != 0xffffff;
     for (int sy = sy0; sy < sy1; ++sy) {
-        const uint8_t *in = t->px + (s->y + sy) * t->w + s->x;
+        const uint8_t *in = t->px + (s->y + (flip ? s->h - 1 - sy : sy)) * t->w + s->x;
         uint32_t *o = fb + (dy + sy) * VIEW_W + dx;
         for (int sx = sx0; sx < sx1; ++sx) {
             uint8_t i = in[sx];
@@ -69,8 +69,9 @@ static void spr_draw(const Spr *s, int x, int y, int alpha, uint32_t tint) {
     }
 }
 
-void spr(const Spr *s, int x, int y, int alpha) { spr_draw(s, x, y, alpha, 0xffffff); }
-void spr_tint(const Spr *s, int x, int y, int alpha, uint32_t tint) { spr_draw(s, x, y, alpha, tint); }
+void spr(const Spr *s, int x, int y, int alpha) { spr_draw(s, x, y, alpha, 0xffffff, 0); }
+void spr_tint(const Spr *s, int x, int y, int alpha, uint32_t tint) { spr_draw(s, x, y, alpha, tint, 0); }
+void spr_flipv(const Spr *s, int x, int y, int alpha) { spr_draw(s, x, y, alpha, 0xffffff, 1); }
 
 void spr_scaled(const Spr *s, int x, int y, int scale, int alpha) {
     if (!s || !s->t || alpha <= 0 || scale <= 0) return;
@@ -144,9 +145,12 @@ static int adv(const Font *f, unsigned char ch, int scale) {
     if (ch == '.' || ch == ',') return (2 + f->gap + 1) * scale;
     if (ch == '-') return (f->space + f->gap) * scale;
     if (ch >= 128 || !f->w[ch]) {
-        if (ch >= 'a' && ch <= 'z' && f->w[ch - 32]) return (f->w[ch - 32] + f->gap) * scale;
+        if (ch >= 'a' && ch <= 'z' && f->w[ch - 32]) return adv(f, (unsigned char)(ch - 32), scale);
         return f->space * scale;
     }
+    /* Q's tail reaches under the next letter: it steps on as O does */
+    if ((ch == 'Q' || ch == 'q') && f->w[ch == 'Q' ? 'O' : 'o'] && f->w[ch == 'Q' ? 'O' : 'o'] < f->w[ch])
+        return (f->w[ch == 'Q' ? 'O' : 'o'] + f->gap) * scale;
     return (f->w[ch] + f->gap) * scale;
 }
 

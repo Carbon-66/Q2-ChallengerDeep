@@ -8,24 +8,27 @@ The game's art and sound come from your own copy of the 2008 click-wheel iPod ga
 the Caribbean" (the .ipg file iTunes kept). They aren't included: you supply the file.
 
 INSTALL
-1. Install it from Library -> App Store -> Games on the Q2, or copy the .challengerdeep folder to
-   the root of the card. On a Mac, press Cmd-Shift-. in Finder to see dot-folders.
-2. Copy your .ipg into .challengerdeep (any file name ending .ipg; it's read, never changed).
-3. Eject the card and open Library -> Games -> Challenger Deep.
+1. GET it in iPod Classic: Collection (Library -> Games). It goes into
+   .ipodgames/games/challengerdeep on the card.
+2. Copy your .ipg into .ipodgames/games/challengerdeep (any file name ending .ipg; it's read,
+   never changed). On a Mac, press Cmd-Shift-. in Finder to see dot-folders.
+3. Eject the card and play it from iPod Classic: Collection.
 
-FROM 1.0
-1.0 lived in a .pirates folder. 1.1 still finds the .ipg there, and takes your best score from it
-the first time it runs. To tidy up, move the .ipg into .challengerdeep and delete .pirates.
+OLDER INSTALLS
+Earlier versions lived at the card's root, in .challengerdeep (1.1) or .pirates (1.0). The game
+still finds an .ipg left there, and takes your best score from there the first time it runs. To
+tidy up, move the .ipg into .ipodgames/games/challengerdeep.
 
 CONTROLS
   Wheel          steer (a full turn of the wheel turns the ship three quarters round)
   Centre         fire both broadsides
   Next / Prev    more sail / less sail (three levels, and none to stop)
   Tap the screen fire the broadside on the side of the ship you tap
-  Play/Pause     pause (Return too): Back to sea, or Strike colours to end the game
+  Play/Pause     pause (Return too): Back to sea; Sink ship, to end the run; or Quit
   Hold Return    leave the game (Q2 Pod's own)
 
-In the menus the wheel moves and Centre picks.
+In the menus the wheel moves and Centre picks. Exit, at the bottom of the main menu, leaves the
+game. Quit in the pause menu leaves at once; that run's score isn't kept.
 
 HOW TO PLAY
 - Your guns fire sideways, so turn to put an enemy off your side before you fire. The bars at
@@ -41,4 +44,5 @@ FILES
   challengerdeep.sav   your best score and wave, and the ship and sea you last chose
   challengerdeep.log   what the game did, for when something goes wrong
 
-Challenger Deep's code is its own (MIT licence). It reads the iPod game's files only.
+Challenger Deep's code is its own (MIT licence). It reads the iPod game's files only. Its notes
+(no .ipg, the wrong .ipg) are set in Crimson Text, under the SIL Open Font License 1.1.

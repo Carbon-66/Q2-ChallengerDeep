@@ -41,6 +41,7 @@ do). `rt/` has the entry point crt1.o would give and libgcc's 64-bit division.
 | `src/sound.c` | The mixer, on ALSA as Q2 Pod's q2video plays (`audio=1`) |
 | `src/zip.c` | The `.ipg` (a zip) and a raw-deflate decoder after zlib's puff |
 | `src/assets.c` | The iPod game's texture banks, sound banks, maps and fonts |
+| `src/page.c`, `src/pagefont.h` | The notes shown without the `.ipg`'s fonts (no `.ipg`, the wrong one, low memory): parchment over the sea, in Crimson Text baked by `tools/pagefont.py` |
 | `src/gfx.c` | Drawing: paletted sprites, tiled water, text, shapes; sine and arctangent |
 | `src/game.c` | The game: ships, cannon, waves, pickups, the HUD and the menus |
 | `card/` | `q2app`, icons and the player's README |
@@ -62,6 +63,20 @@ Worked out for this game; the `.ipg`'s executables are FairPlay-encrypted and ar
   height in 32 px tiles and the tiles as `N*T` runs.
 - **Fonts**: grey TGAs, the glyphs in rows; the sheets have no full stop, comma or hyphen, so
   those are drawn.
+
+## Where it's installed
+
+iPod Classic: Collection (the iPod games launcher) installs the game in
+`.ipodgames/games/challengerdeep` and runs it from there, so the notes tell the player to copy the
+`.ipg` there. The game reads everything from the folder it's started in. It also looks for an
+`.ipg` and a save left by older versions at the card's root (`.challengerdeep`, `.pirates`),
+through relative paths: the launcher keeps at the root any game whose program names
+`/mnt/mmc/.challengerdeep/` in full.
+
+## Licences
+
+Code: MIT ([LICENSE](LICENSE)). Crimson Text, baked into `src/pagefont.h`: SIL Open Font License
+1.1 ([tools/fonts/CrimsonText-OFL.txt](tools/fonts/CrimsonText-OFL.txt)).
 
 ## What it doesn't do yet
 

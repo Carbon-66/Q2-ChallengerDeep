@@ -1,7 +1,8 @@
 /* Challenger Deep's platform layer: the Shanling Q2 under Q2 Pod, as a card game.
  *
  * Q2 Pod (github.com/DiamondBond/q2-pod, docs/internals.md "Card games") forks this binary from
- * Library -> Games when /mnt/mmc/.challengerdeep/q2app holds game=1. While it runs, demo stops painting
+ * Library -> Games when its card folder's q2app holds game=1, or iPod Classic: Collection (the
+ * iPod games launcher) forks it from .ipodgames/games/challengerdeep and relays the input to it. While it runs, demo stops painting
  * and the game owns the screen and input:
  *
  *   screen  /dev/fb0: the portrait panel, 320 x 375, 32 bpp, red at bit 16, two pages (320 x 750
@@ -30,8 +31,8 @@
 
 #include "ps.h"
 
-#define VERSION "1.1"
-#define APP_DIR "/mnt/mmc/.challengerdeep"
+#define VERSION "1.2"
+#define APP_DIR "/mnt/mmc/.ipodgames/games/challengerdeep" /* only if argv[0] has no folder */
 #define INPUT_SOCK "/tmp/q2-challengerdeep.input.sock"
 #define LOG_FILE "challengerdeep.log"
 #define FB_W 320 /* the portrait panel */
@@ -118,67 +119,11 @@ static void fb_close(void) {
 }
 
 /* ---------------------------------------------------------------------------------------------
- * Messages: a 5 x 7 font, for errors and the start-up screen, before the game's fonts load. */
-
-static const char glyph_chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:;!?'-/()_\"=+%";
-static const unsigned char glyphs[][7] = {
-    { 14, 17, 17, 31, 17, 17, 17 }, { 30, 17, 17, 30, 17, 17, 30 }, { 14, 17, 16, 16, 16, 17, 14 },
-    { 30, 17, 17, 17, 17, 17, 30 }, { 31, 16, 16, 30, 16, 16, 31 }, { 31, 16, 16, 30, 16, 16, 16 },
-    { 14, 17, 16, 23, 17, 17, 15 }, { 17, 17, 17, 31, 17, 17, 17 }, { 14, 4, 4, 4, 4, 4, 14 },
-    { 7, 2, 2, 2, 2, 18, 12 },      { 17, 18, 20, 24, 20, 18, 17 }, { 16, 16, 16, 16, 16, 16, 31 },
-    { 17, 27, 21, 21, 17, 17, 17 }, { 17, 17, 25, 21, 19, 17, 17 }, { 14, 17, 17, 17, 17, 17, 14 },
-    { 30, 17, 17, 30, 16, 16, 16 }, { 14, 17, 17, 17, 21, 18, 13 }, { 30, 17, 17, 30, 20, 18, 17 },
-    { 15, 16, 16, 14, 1, 1, 30 },   { 31, 4, 4, 4, 4, 4, 4 },       { 17, 17, 17, 17, 17, 17, 14 },
-    { 17, 17, 17, 17, 17, 10, 4 },  { 17, 17, 17, 21, 21, 21, 10 }, { 17, 17, 10, 4, 10, 17, 17 },
-    { 17, 17, 10, 4, 4, 4, 4 },     { 31, 1, 2, 4, 8, 16, 31 },     { 14, 17, 19, 21, 25, 17, 14 },
-    { 4, 12, 4, 4, 4, 4, 14 },      { 14, 17, 1, 2, 4, 8, 31 },     { 31, 2, 4, 2, 1, 17, 14 },
-    { 2, 6, 10, 18, 31, 2, 2 },     { 31, 16, 30, 1, 1, 17, 14 },   { 6, 8, 16, 30, 17, 17, 14 },
-    { 31, 1, 2, 4, 8, 8, 8 },       { 14, 17, 17, 14, 17, 17, 14 }, { 14, 17, 17, 15, 1, 2, 12 },
-    { 0, 0, 0, 0, 0, 12, 12 },      { 0, 0, 0, 0, 12, 4, 8 },       { 0, 12, 12, 0, 12, 12, 0 },
-    { 0, 12, 12, 0, 12, 4, 8 },     { 4, 4, 4, 4, 4, 0, 4 },        { 14, 17, 1, 2, 4, 0, 4 },
-    { 4, 4, 8, 0, 0, 0, 0 },        { 0, 0, 0, 31, 0, 0, 0 },       { 1, 1, 2, 4, 8, 16, 16 },
-    { 2, 4, 8, 8, 8, 4, 2 },        { 8, 4, 2, 2, 2, 4, 8 },        { 0, 0, 0, 0, 0, 0, 31 },
-    { 10, 10, 0, 0, 0, 0, 0 },      { 0, 0, 31, 0, 31, 0, 0 },      { 0, 4, 4, 31, 4, 4, 0 },
-    { 24, 25, 2, 4, 8, 19, 3 },
-};
-
-static void draw_char(unsigned *dst, int x, int y, char ch, unsigned colour) {
-    if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
-    const char *at = strchr(glyph_chars, ch);
-    if (!at || !ch) return;
-    const unsigned char *g = glyphs[at - glyph_chars];
-    for (int r = 0; r < 7; ++r)
-        for (int c = 0; c < 5; ++c)
-            if (g[r] >> (4 - c) & 1 && x + c >= 0 && x + c < VIEW_W && y + r >= 0 && y + r < VIEW_H)
-                dst[(y + r) * VIEW_W + x + c] = colour;
-}
-
-/* title, then body word-wrapped, onto a black view-sized frame, clear of the corners */
-static void text_frame(unsigned *dst, const char *title, const char *body) {
-    enum { X0 = 40, COLS = (VIEW_W - 2 * X0) / 6, LINE = 10 };
-    memset(dst, 0, VIEW_W * VIEW_H * 4);
-    int y = 40;
-    for (int i = 0; title[i] && i < COLS; ++i) draw_char(dst, X0 + 6 * i, y, title[i], 0xffff6ab4u);
-    y += 2 * LINE;
-    const char *p = body;
-    while (*p && y < VIEW_H - 40) {
-        while (*p == ' ') ++p;
-        int n = 0, cut = -1;
-        while (p[n] && p[n] != '\n' && n < COLS) {
-            if (p[n] == ' ') cut = n;
-            ++n;
-        }
-        if (p[n] && p[n] != '\n' && cut > 0) n = cut;
-        for (int i = 0; i < n; ++i) draw_char(dst, X0 + 6 * i, y, p[i], 0xffd0d0d8u);
-        p += n;
-        if (*p == '\n') ++p;
-        y += LINE;
-    }
-}
+ * Messages: page.c's notes on parchment */
 
 void message(const char *title, const char *body) {
     static uint32_t frame[VIEW_W * VIEW_H];
-    text_frame((unsigned *)frame, title, body);
+    page_render(frame, title, body);
     present(frame);
     present(frame); /* both pages */
 }
@@ -270,9 +215,9 @@ int main(int argc, char **argv) {
     printf("MemAvailable: %ld KB\n", avail);
     if (avail >= 0 && avail < MIN_AVAIL_MB * 1024) {
         char body[320];
-        snprintf(body, sizeof body, "The game needs about %d MB of free memory and only %ld MB is free now.\n\n"
-                 "Stop other card apps (Streaming) and try again.", MIN_AVAIL_MB, avail / 1024);
-        message("NOT ENOUGH MEMORY", body);
+        snprintf(body, sizeof body, "Challenger Deep needs about %d MB of free memory, and only %ld MB is free now. "
+                 "Stop other card apps (Streaming) and try again.\n~Leaving in a moment", MIN_AVAIL_MB, avail / 1024);
+        message("No Room Aboard", body);
         for (int i = 0; i < 600 && !quit_flag; ++i) usleep(50000);
         cleanup();
         return 0;
